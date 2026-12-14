@@ -81,6 +81,39 @@ seen = {}
 r = run({ version = '0.1.2', url = url('newer.json'), force = true, notify = notify })
 check(r and r.status == 'newer' and #seen == 1, 'a forced check reports again')
 
+-- With no client or running server, the installed release directory supplies the version
+local data_home = vim.fn.tempname()
+local old_data_home = vim.env.XDG_DATA_HOME
+vim.env.XDG_DATA_HOME = data_home
+local install = require('zig-analyzer.install')
+local install_dir = install.dir()
+local exe_name = vim.fn.has('win32') == 1 and 'zig-analyzer.exe' or 'zig-analyzer'
+local function install_release(release)
+  local exe = vim.fs.joinpath(install_dir, release, exe_name)
+  vim.fn.mkdir(vim.fs.dirname(exe), 'p')
+  if vim.fn.has('win32') == 1 then
+    assert(vim.uv.fs_copyfile(vim.v.progpath, exe))
+  else
+    vim.fn.writefile({ '#!/bin/sh', 'exit 0' }, exe)
+    assert(vim.uv.fs_chmod(exe, 493))
+  end
+  vim.fn.writefile({ release }, vim.fs.joinpath(install_dir, 'current'))
+end
+write('installed-stable.json', '{"schema":1,"latest":"v9.9.9","versions":[]}\n')
+write('installed-pre.json', '{"schema":1,"latest":"v9.9.8-rc.1","versions":[]}\n')
+install_release('zig-analyzer-v9.9.9-aarch64-macos-ReleaseSafe')
+seen = {}
+r = run({ url = url('installed-stable.json'), force = true, notify = notify })
+check(r and r.status == 'up to date' and r.current == 'v9.9.9' and #seen == 0,
+  'an installed release gives its tag without the platform suffix')
+install_release('zig-analyzer-v9.9.8-rc.1-aarch64-linux-ReleaseFast')
+seen = {}
+r = run({ url = url('installed-pre.json'), force = true, notify = notify })
+check(r and r.status == 'up to date' and r.current == 'v9.9.8-rc.1' and #seen == 0,
+  'an installed pre-release keeps its pre-release tag')
+vim.env.XDG_DATA_HOME = old_data_home
+vim.fn.delete(data_home, 'rf')
+
 vim.fn.delete(dir, 'rf')
 print(failures == 0 and 'all checks passed' or (failures .. ' checks failed'))
 os.exit(failures == 0 and 0 or 1)

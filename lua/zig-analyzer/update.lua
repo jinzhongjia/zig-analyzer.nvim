@@ -30,8 +30,10 @@ end
 local function current_version(client)
   local version = client and client.server_info and client.server_info.version
   if type(version) == 'string' and version ~= '' then return version end
+  -- `<tag>-<arch>-<os>-<optimize>`: the tag can contain hyphens, so the last three parts
+  -- identify the release name and leave the whole tag.
   local _, release = require('zig-analyzer.install').installed()
-  return release and release:match('^zig%-analyzer%-(v%d+%.%d+%.%d+[%w.%-]*)%-')
+  return release and release:match('^zig%-analyzer%-(v%d+%.%d+%.%d+[%w.%-]*)%-[%w_]+%-[%w_]+%-[%w_]+$')
 end
 
 --- The latest stable tag in metadata.json, or nil when it is not one

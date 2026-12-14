@@ -53,16 +53,20 @@ function M.create_command()
   })
 end
 
+--- The running zig-analyzer client of the current buffer, or else any running one
+local function running_client()
+  return vim.lsp.get_clients({ name = name, bufnr = 0 })[1] or vim.lsp.get_clients({ name = name })[1]
+end
+
 --- The zig-analyzer client of the current buffer, or else any running one
 ---@return vim.lsp.Client?
 function M.client()
-  local clients = vim.lsp.get_clients({ name = name, bufnr = 0 })
-  if #clients == 0 then clients = vim.lsp.get_clients({ name = name }) end
-  if #clients == 0 then
+  local client = running_client()
+  if not client then
     vim.notify('zig-analyzer is not running', vim.log.levels.WARN)
     return nil
   end
-  return clients[1]
+  return client
 end
 
 --- Sends the inspection request `zig-analyzer/<kind>` and shows its result in the view `title`
@@ -116,7 +120,7 @@ M.commands = {
     require('zig-analyzer.install').command_install(args)
   end,
   checkUpdates = function()
-    require('zig-analyzer.update').check({ force = true, notify_no_version = true }, function(tag, _, status)
+    require('zig-analyzer.update').check({ force = true, notify_no_version = true, client = running_client() }, function(tag, _, status)
       if status == 'up to date' then
         vim.notify(('zig-analyzer: %s is the latest release'):format(tag), vim.log.levels.INFO)
       elseif status == 'no data' then
