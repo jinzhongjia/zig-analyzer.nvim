@@ -11,8 +11,6 @@ local dir = vim.fn.tempname()
 vim.fn.mkdir(dir, 'p')
 vim.system({ 'cp', '-R', root .. '/../test-project/.', dir }):wait()
 dir = vim.uv.fs_realpath(dir)
-local data_home = vim.fn.tempname()
-vim.env.XDG_DATA_HOME = data_home
 
 local failures = 0
 local function check(cond, what)
@@ -245,6 +243,9 @@ check(health:find('server (`cmd`): ', 1, true) ~= nil and health:find('zig_analy
   ':checkhealth zig-analyzer')
 
 -- A manual update check uses the running server, without an installed release to fall back to
+local data_home = vim.fn.tempname()
+local old_data_home = vim.env.XDG_DATA_HOME
+vim.env.XDG_DATA_HOME = data_home
 local update = require('zig-analyzer.update')
 local metadata = dir .. '/metadata.json'
 vim.fn.writefile({ '{"schema":1,"latest":"v99.99.99","versions":[]}' }, metadata)
@@ -262,11 +263,12 @@ vim.wait(5000, function()
   return expected ~= '' and vim.iter(notices):any(function(message) return message:find(expected, 1, true) ~= nil end)
 end, 50)
 vim.notify = original_notify
+vim.env.XDG_DATA_HOME = old_data_home
+vim.fn.delete(data_home, 'rf')
 check(expected ~= '' and vim.iter(notices):any(function(message) return message:find(expected, 1, true) ~= nil end),
   ':ZigAnalyzer checkUpdates uses the running server version')
 
 for _, c in ipairs(vim.lsp.get_clients()) do c:stop(true) end
 vim.fn.delete(dir, 'rf')
-vim.fn.delete(data_home, 'rf')
 print(failures == 0 and 'all checks passed' or (failures .. ' checks failed'))
 os.exit(failures == 0 and 0 or 1)

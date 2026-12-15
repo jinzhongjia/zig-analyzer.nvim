@@ -111,6 +111,14 @@ seen = {}
 r = run({ url = url('installed-pre.json'), force = true, notify = notify })
 check(r and r.status == 'up to date' and r.current == 'v9.9.8-rc.1' and #seen == 0,
   'an installed pre-release keeps its pre-release tag')
+seen = {}
+r = run({ client = { initialized = false }, url = url('newer.json'), force = true, notify = notify, notify_no_version = true })
+check(r and r.status == 'starting' and #seen == 1 and seen[1]:find('starting', 1, true) ~= nil,
+  'an initializing client does not fall back to the installed release')
+seen = {}
+r = run({ client = { initialized = true }, url = url('newer.json'), force = true, notify = notify, notify_no_version = true })
+check(r and r.status == 'no version' and #seen == 1,
+  'a running client without a version does not fall back to the installed release')
 vim.env.XDG_DATA_HOME = old_data_home
 vim.fn.delete(data_home, 'rf')
 

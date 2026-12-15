@@ -24,12 +24,15 @@ function M.setup(opts)
   M.enabled = not opts or opts.check_updates ~= false
 end
 
---- The version of the running client, or of the installed release when the client has none
+--- The version of the running client, or of the installed release when no client is passed
 ---@param client? vim.lsp.Client
 ---@return string?
 local function current_version(client)
-  local version = client and client.server_info and client.server_info.version
-  if type(version) == 'string' and version ~= '' then return version end
+  if client then
+    local version = client.server_info and client.server_info.version
+    if type(version) == 'string' and version ~= '' then return version end
+    return nil
+  end
   -- `<tag>-<arch>-<os>-<optimize>`: the tag can contain hyphens, so the last three parts
   -- identify the release name and leave the whole tag.
   local _, release = require('zig-analyzer.install').installed()
@@ -111,8 +114,8 @@ end
 --- Checks the metadata file. `opts.force` checks even when disabled and reports a tag that was
 --- reported before; `opts.version` and `opts.url` are for tests; `opts.notify` replaces the
 --- notification. `on_done(tag, current, status)` gets the outcome, where `status` is `"newer"`,
---- `"up to date"`, `"no data"`, `"invalid"`, `"no version"`, `"disabled"`, `"checking"`, or
---- `"reported"`.
+--- `"up to date"`, `"no data"`, `"invalid"`, `"no version"`, `"starting"`, `"disabled"`,
+--- `"checking"`, or `"reported"`.
 ---@param opts? { force?: boolean, version?: string, url?: string, client?: vim.lsp.Client, notify?: fun(message: string), notify_no_version?: boolean }
 ---@param on_done? fun(tag: string?, current: string?, status: string)
 function M.check(opts, on_done)
@@ -124,7 +127,11 @@ function M.check(opts, on_done)
   if M.checking then return done(nil, nil, 'checking') end
   local current = opts.version or current_version(opts.client)
   if not current then
-    if opts.notify_no_version then notify('no running server or installed release to check') end
+    if opts.client and not opts.client.initialized then
+      if opts.notify_no_version then (opts.notify or notify)('server is still starting') end
+      return done(nil, nil, 'starting')
+    end
+    if opts.notify_no_version then (opts.notify or notify)('no running server or installed release to check') end
     return done(nil, nil, 'no version')
   end
   M.checking = true
