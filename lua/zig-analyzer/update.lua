@@ -131,7 +131,10 @@ function M.check(opts, on_done)
       if opts.notify_no_version then (opts.notify or notify)('server is still starting') end
       return done(nil, nil, 'starting')
     end
-    if opts.notify_no_version then (opts.notify or notify)('no running server or installed release to check') end
+    if opts.notify_no_version then
+      local report = opts.notify or notify
+      report(opts.client and 'the running server reports no version' or 'no running server or installed release to check')
+    end
     return done(nil, nil, 'no version')
   end
   M.checking = true

@@ -87,6 +87,10 @@ local old_data_home = vim.env.XDG_DATA_HOME
 vim.env.XDG_DATA_HOME = data_home
 local install = require('zig-analyzer.install')
 local install_dir = install.dir()
+seen = {}
+r = run({ url = url('newer.json'), force = true, notify = notify, notify_no_version = true })
+check(r and r.status == 'no version' and #seen == 1 and seen[1] == 'no running server or installed release to check',
+  'a check without a client or installed release explains that neither is available')
 local exe_name = vim.fn.has('win32') == 1 and 'zig-analyzer.exe' or 'zig-analyzer'
 local function install_release(release)
   local exe = vim.fs.joinpath(install_dir, release, exe_name)
@@ -117,7 +121,7 @@ check(r and r.status == 'starting' and #seen == 1 and seen[1]:find('starting', 1
   'an initializing client does not fall back to the installed release')
 seen = {}
 r = run({ client = { initialized = true }, url = url('newer.json'), force = true, notify = notify, notify_no_version = true })
-check(r and r.status == 'no version' and #seen == 1,
+check(r and r.status == 'no version' and #seen == 1 and seen[1] == 'the running server reports no version',
   'a running client without a version does not fall back to the installed release')
 vim.env.XDG_DATA_HOME = old_data_home
 vim.fn.delete(data_home, 'rf')
