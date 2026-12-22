@@ -116,6 +116,21 @@ check(joined:find('s:', 1, true), 'parameter hint enabled by the settings')
 local tokens = request('textDocument/semanticTokens/full', { textDocument = doc })
 check(tokens and #tokens.data > 0 and #tokens.data % 5 == 0, 'semantic tokens')
 
+-- The escape sequence and the placeholder of the format string get the groups of their modifiers
+-- (with the filetype appended, falling back to the group without it), linked by the plugin, also
+-- after a colorscheme
+local function has_group(needle, delta, group)
+  local p = pos('src/main.zig', needle, delta)
+  local found = vim.inspect_pos(main_buf, p.line, p.character, { semantic_tokens = true }).semantic_tokens
+  return vim.iter(found):any(function(t) return t.opts.hl_group == group .. '.zig' end)
+end
+check(vim.wait(10000, function() return has_group('{}\\n"', 2, '@lsp.mod.escape') end, 50), 'escape sequence highlighted as @lsp.mod.escape')
+check(has_group('{}\\n"', 0, '@lsp.mod.placeholder'), 'placeholder highlighted as @lsp.mod.placeholder')
+vim.cmd.colorscheme('default')
+check(vim.api.nvim_get_hl(0, { name = '@lsp.mod.escape' }).link == '@string.escape'
+  and vim.api.nvim_get_hl(0, { name = '@lsp.mod.placeholder' }).link == '@string.special',
+  'modifier highlight links after a colorscheme')
+
 -- A standard library file reached by going to a definition is attached to the running server: with
 -- a root of its own (the git repository of Homebrew, or none for an official archive), it started
 -- another server

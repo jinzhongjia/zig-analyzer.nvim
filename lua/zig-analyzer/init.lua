@@ -16,6 +16,7 @@ function M.setup(opts)
   vim.lsp.config(name, opts)
   vim.lsp.enable(name)
   M.create_command()
+  M.link_highlights()
 end
 
 --- Downloads and verifies a release of the server, and starts it (see `:ZigAnalyzer install`).
@@ -24,6 +25,31 @@ end
 ---@param opts? { version?: string, optimize?: string }
 function M.install(opts)
   require('zig-analyzer.install').install(opts)
+end
+
+--- Default links of the highlight groups of the server's custom semantic token modifiers, which
+--- no colorscheme defines. Without them, the `string` token of an escape sequence or a format
+--- placeholder paints over the escape highlighting of the syntax. The VS Code extension maps the
+--- same modifiers to TextMate scopes.
+M.highlights = {
+  ['@lsp.mod.escape'] = '@string.escape',
+  ['@lsp.mod.placeholder'] = '@string.special',
+}
+
+--- Links the groups of `M.highlights` unless the colorscheme or the user defines them, now and
+--- after each colorscheme, which clears them. `plugin/zig-analyzer.lua` and `setup()` call it, as
+--- with `create_command()`.
+function M.link_highlights()
+  local function link()
+    for group, target in pairs(M.highlights) do
+      vim.api.nvim_set_hl(0, group, { link = target, default = true })
+    end
+  end
+  link()
+  vim.api.nvim_create_autocmd('ColorScheme', {
+    group = vim.api.nvim_create_augroup('zig-analyzer.highlights', {}),
+    callback = link,
+  })
 end
 
 --- Defines `:ZigAnalyzer`. `plugin/zig-analyzer.lua` calls it at startup; `setup()` calls it too,

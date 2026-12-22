@@ -90,6 +90,21 @@ going to a definition in the standard library, is attached to that server
 instead of starting another one for its own root.
 
 ==============================================================================
+HIGHLIGHTS                                         *zig-analyzer-highlights*
+
+The server marks escape sequences and the placeholders of format strings
+(`{d}` in `std.debug.print("{d}\n", .{x})`) with its own semantic token
+modifiers. The plugin links their groups by default, also after a
+colorscheme; a colorscheme or the user can define them instead:
+
+    Group                       Default link ~
+    `@lsp.mod.escape`             `@string.escape`
+    `@lsp.mod.placeholder`        `@string.special`
+>lua
+    vim.api.nvim_set_hl(0, '@lsp.mod.placeholder', { link = '@character.special' })
+<
+
+==============================================================================
 COMMANDS                                             *zig-analyzer-commands*
 
                                                             *:ZigAnalyzer*
