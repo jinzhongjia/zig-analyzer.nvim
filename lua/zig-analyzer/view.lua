@@ -408,7 +408,7 @@ end
 --- Whether the view `title` is shown in a window
 function M.is_visible(title)
   local buf = find(title)
-  return buf ~= -1 and vim.fn.bufwinid(buf) ~= -1
+  return buf ~= -1 and #vim.fn.win_findbuf(buf) > 0
 end
 
 --- Shows the result of `kind` (`status`, `health`, `fileStatus`, `syntaxTree`, `moduleGraph`) in
@@ -423,7 +423,7 @@ function M.show(kind, title, result, source, opts)
   local v = renderers[kind](result, opts.health)
   local buf = find(title)
   local name = 'zig-analyzer://' .. title
-  local win = buf ~= -1 and vim.fn.bufwinid(buf) or -1
+  local win = buf ~= -1 and (vim.fn.win_findbuf(buf)[1] or -1) or -1
   local previous = vim.api.nvim_get_current_win()
   local cursor = opts.refresh and vim.api.nvim_win_get_cursor(win) or nil
   if buf == -1 then
@@ -437,7 +437,7 @@ function M.show(kind, title, result, source, opts)
     vim.cmd('botright vsplit')
     vim.api.nvim_win_set_buf(0, buf)
     win = vim.api.nvim_get_current_win()
-  else
+  elseif not opts.refresh then
     vim.api.nvim_set_current_win(win)
   end
 
@@ -445,7 +445,8 @@ function M.show(kind, title, result, source, opts)
   vim.bo[buf].modifiable = true
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, v.lines)
   vim.bo[buf].modifiable = false
-  vim.bo[buf].filetype = 'zig-analyzer'
+  -- Setting the filetype fires FileType, which a refresh must not do
+  if vim.bo[buf].filetype ~= 'zig-analyzer' then vim.bo[buf].filetype = 'zig-analyzer' end
   vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
   for _, h in ipairs(v.hls) do
     vim.api.nvim_buf_set_extmark(buf, ns, h[1], h[2], { end_col = h[3], hl_group = h[4] })
@@ -460,7 +461,6 @@ function M.show(kind, title, result, source, opts)
   vim.wo[win].foldlevel = 99
   vim.bo[buf].shiftwidth = 2
   vim.api.nvim_win_set_cursor(win, cursor and { math.min(cursor[1], #v.lines), cursor[2] } or { 1, 0 })
-  if opts.refresh and vim.api.nvim_win_is_valid(previous) then vim.api.nvim_set_current_win(previous) end
 
   local group = vim.api.nvim_create_augroup('zig-analyzer.view.' .. buf, { clear = true })
   vim.api.nvim_create_autocmd('BufWipeout', {

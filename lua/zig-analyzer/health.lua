@@ -32,6 +32,8 @@ local function server_health(client)
     else
       vim.health.ok(line)
     end
+  elseif h.level == 'loading' then
+    vim.health.info('zig has not been run yet: the server is still starting')
   else
     vim.health.error(('zig could not be run%s'):format(present(zig.error) and (': ' .. zig.error) or ''))
   end

@@ -295,14 +295,22 @@ vim.wait(30000, function()
 end, 50)
 check(restarted ~= nil and restarted.id ~= old, ':ZigAnalyzer restart')
 
-vim.cmd('checkhealth zig-analyzer')
-local health = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), '\n')
+-- checkhealth fills its buffer asynchronously
+local function checkhealth_text()
+  vim.cmd('checkhealth zig-analyzer')
+  local b = vim.api.nvim_get_current_buf()
+  vim.wait(30000, function()
+    local t = table.concat(vim.api.nvim_buf_get_lines(b, 0, -1, false), '\n')
+    return t:find(':ZigAnalyzer report`', 1, true) ~= nil or t:find('health is not available', 1, true) ~= nil
+  end, 50)
+  return table.concat(vim.api.nvim_buf_get_lines(b, 0, -1, false), '\n')
+end
+local health = checkhealth_text()
 check(health:find('server (`cmd`): ', 1, true) ~= nil and health:find('zig_analyzer is enabled') ~= nil,
   ':checkhealth zig-analyzer')
 -- The restarted server answers health while it loads: wait until its projects are loaded
 restarted:request_sync('zig-analyzer/waitIdle', nil, 60000, main_buf)
-vim.cmd('checkhealth zig-analyzer')
-health = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), '\n')
+health = checkhealth_text()
 check(health:find('server %d+ %(ok%): zig 0%.17') ~= nil and health:find('project ') ~= nil and health:find(':ZigAnalyzer report`', 1, true) ~= nil,
   ':checkhealth zig-analyzer shows the running server (ok)')
 

@@ -172,19 +172,20 @@ local function show_health(client, kind, refresh)
   end)
 end
 
-local refresh_pending = false
+-- Pending refreshes by client id: the servers are independent
+local refresh_pending = {}
 
 --- Updates the health and status views that are shown. The server sends `zig-analyzer/healthChanged`
 --- in bursts, so requests are coalesced.
 ---@param client_id integer
 function M.health_changed(client_id)
   local client = vim.lsp.get_client_by_id(client_id)
-  if not client or refresh_pending then return end
+  if not client or refresh_pending[client_id] then return end
   local view = require('zig-analyzer.view')
   if not (view.is_visible('health') or view.is_visible('status')) then return end
-  refresh_pending = true
+  refresh_pending[client_id] = true
   vim.defer_fn(function()
-    refresh_pending = false
+    refresh_pending[client_id] = nil
     if client:is_stopped() then return end
     show_health(client, 'health', true)
     show_health(client, 'status', true)
@@ -196,10 +197,11 @@ end
 local function copy_report(client, register)
   M.health(client, function(health, reason)
     if not health then return vim.notify('zig-analyzer: ' .. reason, vim.log.levels.WARN) end
-    -- The unnamed register always gets it; a clipboard that cannot be set is not an error
-    vim.fn.setreg('"', health.report)
+    -- Only the requested register is written; the unnamed register is left alone unless asked for
+    -- or the requested register cannot be set (a clipboard may be missing)
     local target = register or '+'
-    local ok = target == '"' or (pcall(vim.fn.setreg, target, health.report) and vim.fn.getreg(target) == health.report)
+    local ok = pcall(vim.fn.setreg, target, health.report) and vim.fn.getreg(target) == health.report
+    if not ok then vim.fn.setreg('"', health.report) end
     vim.notify(ok and ('zig-analyzer: copied the health report to register %s'):format(target)
       or ('zig-analyzer: register %s is not available; copied the health report to register "'):format(target), vim.log.levels.INFO)
   end)
