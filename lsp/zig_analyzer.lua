@@ -96,4 +96,12 @@ return {
   -- The server pulls the `zig-analyzer` section with `workspace/configuration`: the options of
   -- `zig-analyzer.default.zon` as a Lua table (`{ build = { args = { '-Dfoo' } } }`)
   settings = { ['zig-analyzer'] = vim.empty_dict() },
+  -- The server tells that its health changed (no payload) to clients that ask for it; the health
+  -- and status views that are shown request it again
+  capabilities = { experimental = { ['zig-analyzer/healthChanged'] = true } },
+  handlers = {
+    ['zig-analyzer/healthChanged'] = function(_, _, ctx)
+      require('zig-analyzer').health_changed(ctx.client_id)
+    end,
+  },
 }

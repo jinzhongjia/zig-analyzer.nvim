@@ -70,6 +70,8 @@ function M.create_command()
       local names = {}
       if #words <= 1 then
         names = vim.tbl_keys(M.commands)
+      elseif words[2] == 'report' then
+        names = { '+', '*', '"' }
       elseif words[2] == 'install' then
         names = { 'latest', unpack(require('zig-analyzer.install').optimize_modes) }
       end
@@ -115,10 +117,107 @@ local function document()
   return { textDocument = vim.lsp.util.make_text_document_params(0) }
 end
 
+local method_not_found = -32601
+
+--- Describes a failed `zig-analyzer/health` request, or the lack of an answer
+local function health_failure(err)
+  if err and err.code == method_not_found then
+    return 'the server does not support zig-analyzer/health; update the server (:ZigAnalyzer install)'
+  end
+  return err and err.message or 'no answer'
+end
+
+--- Requests `zig-analyzer/health` of `client` and calls `done(result)`, or `done(nil, reason)` when
+--- the server cannot answer
+---@param client vim.lsp.Client
+---@param done fun(result?: table, reason?: string)
+function M.health(client, done)
+  client:request('zig-analyzer/health', nil, function(err, result)
+    if err or type(result) ~= 'table' then return done(nil, health_failure(err)) end
+    done(result)
+  end, 0)
+end
+
+--- Like `M.health`, but waits for the answer
+---@param client vim.lsp.Client
+---@return table? result, string? reason
+function M.health_sync(client)
+  local response, err = client:request_sync('zig-analyzer/health', nil, 5000, 0)
+  if not response then return nil, err or 'no answer' end
+  if response.err or type(response.result) ~= 'table' then return nil, health_failure(response.err) end
+  return response.result
+end
+
+--- Shows the health summary view, or the status view with the health summary above its statistics
+--- (`kind` is `health` or `status`). With `refresh`, only a view that is shown is updated, in place.
+local function show_health(client, kind, refresh)
+  M.health(client, function(health, reason)
+    local view = require('zig-analyzer.view')
+    if kind == 'health' then
+      if not health then
+        if not refresh then vim.notify('zig-analyzer: ' .. reason, vim.log.levels.WARN) end
+        return
+      end
+      return view.show('health', 'health', health, nil, { refresh = refresh })
+    end
+    if refresh and not view.is_visible('status') then return end
+    client:request('zig-analyzer/status', nil, function(err, result)
+      if err or type(result) ~= 'table' then
+        if not refresh then vim.notify(('zig-analyzer: status failed: %s'):format(err and err.message or 'no answer'), vim.log.levels.ERROR) end
+        return
+      end
+      -- A server without health still has its statistics
+      view.show('status', 'status', result, nil, { health = health, refresh = refresh })
+    end, 0)
+  end)
+end
+
+local refresh_pending = false
+
+--- Updates the health and status views that are shown. The server sends `zig-analyzer/healthChanged`
+--- in bursts, so requests are coalesced.
+---@param client_id integer
+function M.health_changed(client_id)
+  local client = vim.lsp.get_client_by_id(client_id)
+  if not client or refresh_pending then return end
+  local view = require('zig-analyzer.view')
+  if not (view.is_visible('health') or view.is_visible('status')) then return end
+  refresh_pending = true
+  vim.defer_fn(function()
+    refresh_pending = false
+    if client:is_stopped() then return end
+    show_health(client, 'health', true)
+    show_health(client, 'status', true)
+  end, 200)
+end
+
+--- The health report to paste into an issue, copied by the user
+---@param register? string register to copy into, the clipboard (`+`) by default
+local function copy_report(client, register)
+  M.health(client, function(health, reason)
+    if not health then return vim.notify('zig-analyzer: ' .. reason, vim.log.levels.WARN) end
+    -- The unnamed register always gets it; a clipboard that cannot be set is not an error
+    vim.fn.setreg('"', health.report)
+    local target = register or '+'
+    local ok = target == '"' or (pcall(vim.fn.setreg, target, health.report) and vim.fn.getreg(target) == health.report)
+    vim.notify(ok and ('zig-analyzer: copied the health report to register %s'):format(target)
+      or ('zig-analyzer: register %s is not available; copied the health report to register "'):format(target), vim.log.levels.INFO)
+  end)
+end
+
 --- The subcommands of `:ZigAnalyzer`
 M.commands = {
   status = function()
-    view('status', 'status')
+    local client = M.client()
+    if client then show_health(client, 'status', false) end
+  end,
+  health = function()
+    local client = M.client()
+    if client then show_health(client, 'health', false) end
+  end,
+  report = function(args)
+    local client = M.client()
+    if client then copy_report(client, args[1]) end
   end,
   fileStatus = function()
     view('fileStatus', 'file-status', document())

@@ -224,8 +224,76 @@ function renderers.packages(result)
   return v
 end
 
-function renderers.status(result)
+local level_groups = { ok = 'DiagnosticOk', loading = 'DiagnosticInfo', warning = 'DiagnosticWarn', error = 'DiagnosticError' }
+
+--- The `zig-analyzer/health` result: the level and summary, the server, `zig`, the projects, the
+--- problems that hold now, and the recent warnings
+local function health_lines(v, h)
+  v:add({ { h.level, level_groups[h.level] or 'Normal' }, '  ', { h.summary } })
+  v:add({ '' })
+  local zig = h.zig
+  local zig_text = nonempty(zig.version) and zig.version or 'unknown'
+  if zig.matches_build == false then zig_text = zig_text .. ' (differs from the version the server was built with)' end
+  if zig.supported == false then zig_text = zig_text .. ' (not supported)' end
+  local log_file = nonempty(h.server.log_file) and h.server.log_file or nil
+  fields(v, {
+    { 'Server', ('%s (built with zig %s)'):format(h.server.version, h.server.built_with_zig) },
+    { 'Zig', zig_text },
+    { 'Zig path', nonempty(zig.path) and zig.path or 'unknown' },
+    { 'Zig lib', nonempty(zig.lib_dir) and zig.lib_dir or 'unknown' },
+    { 'Log file', log_file and { { { { path(log_file), 'Directory' } }, { file = log_file } } } or 'none (stderr only)' },
+  })
+  if nonempty(zig.error) then v:add({ { 'Zig error', 'Label' }, '  ', { zig.error, 'DiagnosticError' } }) end
+
+  v:add({ '' })
+  v:add({ { ('Projects [%d]:'):format(#h.projects), 'Title' } })
+  if #h.projects == 0 then v:add({ '  ', { 'none', 'Comment' } }) end
+  for _, p in ipairs(h.projects) do
+    local state_group = p.state == 'failed' and 'DiagnosticError' or (p.state == 'loaded' or p.state == 'building') and 'DiagnosticOk' or 'DiagnosticWarn'
+    local chunks = { '  ', { path(p.root), 'Directory' }, '  ', { p.state, state_group } }
+    if p.sub_project then table.insert(chunks, { ' (sub-project)', 'Comment' }) end
+    if nonempty(p.reason) then table.insert(chunks, ': ' .. p.reason) end
+    local info = {}
+    if nonempty(p.source_files) then table.insert(info, ('%d source files'):format(p.source_files)) end
+    local b = p.last_build
+    if nonempty(b) then
+      table.insert(info, ('last build %s: %d diagnostics in %d files'):format(os.date('%Y-%m-%d %H:%M:%S', math.floor(b.at_ms / 1000)), b.diagnostics, b.files))
+    end
+    if #info > 0 then table.insert(chunks, { '  ' .. table.concat(info, ', '), 'Comment' }) end
+    v:add(chunks)
+  end
+
+  v:add({ '' })
+  v:add({ { ('Problems [%d]:'):format(#h.problems), 'Title' } })
+  if #h.problems == 0 then v:add({ '  ', { 'none', 'Comment' } }) end
+  for _, p in ipairs(h.problems) do
+    local chunks = { '  ', { p.severity, p.severity == 'error' and 'DiagnosticError' or 'DiagnosticWarn' }, { ' (' .. p.source, 'Comment' } }
+    if nonempty(p.project) then table.insert(chunks, { ' ' .. path(p.project), 'Comment' }) end
+    vim.list_extend(chunks, { { ')', 'Comment' }, ': ' .. p.message })
+    v:add(chunks)
+  end
+
+  v:add({ '' })
+  v:add({ { ('Recent warnings [%d]:'):format(#h.warnings), 'Title' } })
+  if #h.warnings == 0 then v:add({ '  ', { 'none', 'Comment' } }) end
+  for _, w in ipairs(h.warnings) do
+    v:add({ '  ', { os.date('%Y-%m-%d %H:%M:%S', math.floor(w.at_ms / 1000)), 'Comment' }, { ' (' .. w.source .. ')', 'Comment' }, ': ' .. w.message })
+  end
+end
+
+function renderers.health(result)
   local v = new()
+  health_lines(v, result)
+  return v
+end
+
+function renderers.status(result, health)
+  local v = new()
+  if health then
+    health_lines(v, health)
+    v:add({ '' })
+    v:add({ { 'Statistics', 'Title' } })
+  end
   local causes = result.incomplete_causes or {}
   fields(v, {
     { 'Version', result.version or 'unknown' },
@@ -330,15 +398,34 @@ local function follow(buf)
   end
 end
 
---- Shows the result of `kind` (`status`, `fileStatus`, `syntaxTree`, `moduleGraph`) in the view
---- named `title`, reusing its window. `source` is the buffer the result describes.
-function M.show(kind, title, result, source)
-  local v = renderers[kind](result)
+local function find(title)
   local name = 'zig-analyzer://' .. title
-  local buf = vim.iter(vim.api.nvim_list_bufs()):find(function(b)
+  return vim.iter(vim.api.nvim_list_bufs()):find(function(b)
     return state[b] ~= nil and vim.api.nvim_buf_get_name(b) == name
   end) or -1
+end
+
+--- Whether the view `title` is shown in a window
+function M.is_visible(title)
+  local buf = find(title)
+  return buf ~= -1 and vim.fn.bufwinid(buf) ~= -1
+end
+
+--- Shows the result of `kind` (`status`, `health`, `fileStatus`, `syntaxTree`, `moduleGraph`) in
+--- the view named `title`, reusing its window. `source` is the buffer the result describes. For
+--- `status`, `opts.health` is the `zig-analyzer/health` result shown above the statistics. With
+--- `opts.refresh`, a view that is shown is updated in place: the focus and the cursor stay, and
+--- nothing opens when it is not shown.
+---@param opts? { health?: table, refresh?: boolean }
+function M.show(kind, title, result, source, opts)
+  opts = opts or {}
+  if opts.refresh and not M.is_visible(title) then return end
+  local v = renderers[kind](result, opts.health)
+  local buf = find(title)
+  local name = 'zig-analyzer://' .. title
   local win = buf ~= -1 and vim.fn.bufwinid(buf) or -1
+  local previous = vim.api.nvim_get_current_win()
+  local cursor = opts.refresh and vim.api.nvim_win_get_cursor(win) or nil
   if buf == -1 then
     buf = vim.api.nvim_create_buf(false, true)
     vim.bo[buf].bufhidden = 'wipe'
@@ -372,7 +459,8 @@ function M.show(kind, title, result, source)
   vim.wo[win].foldmethod = 'indent'
   vim.wo[win].foldlevel = 99
   vim.bo[buf].shiftwidth = 2
-  vim.api.nvim_win_set_cursor(win, { 1, 0 })
+  vim.api.nvim_win_set_cursor(win, cursor and { math.min(cursor[1], #v.lines), cursor[2] } or { 1, 0 })
+  if opts.refresh and vim.api.nvim_win_is_valid(previous) then vim.api.nvim_set_current_win(previous) end
 
   local group = vim.api.nvim_create_augroup('zig-analyzer.view.' .. buf, { clear = true })
   vim.api.nvim_create_autocmd('BufWipeout', {

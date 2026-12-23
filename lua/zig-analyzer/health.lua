@@ -6,6 +6,58 @@ local function version(cmd)
   return vim.trim(result.stdout)
 end
 
+local function local_time(at_ms) return os.date('%Y-%m-%d %H:%M:%S', math.floor(at_ms / 1000)) end
+
+local function present(v) return v ~= nil and v ~= vim.NIL and v ~= '' end
+
+--- What the running server says about its state (`zig-analyzer/health`): zig, the projects, the
+--- problems that hold now, and the recent warnings. `client` is each running server.
+local function server_health(client)
+  local label = ('server %d'):format(client.id)
+  local h, reason = require('zig-analyzer').health_sync(client)
+  if not h then
+    vim.health.warn(('%s: health is not available: %s'):format(label, reason))
+    return
+  end
+  local report = h.level == 'ok' and vim.health.ok or h.level == 'error' and vim.health.error or vim.health.warn
+  if h.level == 'loading' then report = vim.health.info end
+  report(('%s (%s): %s'):format(label, h.level, h.summary))
+  local zig = h.zig
+  if present(zig.version) then
+    local line = ('zig %s%s'):format(zig.version, present(zig.path) and (' (' .. zig.path .. ')') or '')
+    if zig.supported == false then
+      vim.health.error(line .. ' is not supported by the server')
+    elseif zig.matches_build == false then
+      vim.health.info(line .. ' differs from the version the server was built with')
+    else
+      vim.health.ok(line)
+    end
+  else
+    vim.health.error(('zig could not be run%s'):format(present(zig.error) and (': ' .. zig.error) or ''))
+  end
+  for _, p in ipairs(h.projects) do
+    local line = ('project %s: %s%s'):format(vim.fn.fnamemodify(p.root, ':~'), p.state, present(p.reason) and (': ' .. p.reason) or '')
+    if p.state == 'failed' then
+      vim.health.error(line)
+    elseif p.state == 'loaded' or p.state == 'building' then
+      vim.health.ok(line)
+    else
+      vim.health.info(line)
+    end
+  end
+  for _, p in ipairs(h.problems) do
+    local report_problem = p.severity == 'error' and vim.health.error or vim.health.warn
+    report_problem(('problem (%s): %s'):format(p.source, p.message))
+  end
+  if #h.warnings > 0 then
+    vim.health.info('recent warnings (oldest first):')
+    for _, w in ipairs(h.warnings) do
+      vim.health.info(('  %s (%s): %s'):format(local_time(w.at_ms), w.source, w.message))
+    end
+  end
+  vim.health.info('`:ZigAnalyzer report` copies this information for an issue')
+end
+
 function M.check()
   vim.health.start('zig-analyzer')
   if vim.fn.has('nvim-0.12') == 0 then vim.health.error('Neovim 0.12 or later is required') end
@@ -47,6 +99,13 @@ function M.check()
   else
     vim.health.warn('zig_analyzer is not enabled', { "Call require('zig-analyzer').setup()" })
   end
+
+  vim.health.start('zig-analyzer: running server')
+  local clients = vim.lsp.get_clients({ name = 'zig_analyzer' })
+  if #clients == 0 then
+    vim.health.info('no server is running; open a Zig file to start it, then run :checkhealth zig-analyzer again')
+  end
+  for _, client in ipairs(clients) do server_health(client) end
 end
 
 return M

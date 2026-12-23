@@ -220,9 +220,52 @@ vim.cmd.close()
 
 vim.cmd('ZigAnalyzer status')
 vim.wait(10000, function() return vim.api.nvim_buf_get_name(0):find('zig%-analyzer://status') ~= nil end, 50)
-local status_lines = vim.api.nvim_buf_get_lines(0, 0, 2, false)
-check(status_lines[1]:match('^Version +%S') ~= nil and status_lines[2]:match('^Revision ') ~= nil, ':ZigAnalyzer status')
+local status_text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), '\n')
+check(status_text:match('^ok  zig 0%.17%.%d+, 1 project loaded\n') ~= nil, ':ZigAnalyzer status starts with the health summary')
+check(status_text:find('\nProjects [1]:\n  ' .. vim.fn.fnamemodify(dir, ':~:.'), 1, true) ~= nil, ':ZigAnalyzer status lists the project')
+local stats_at = status_text:find('\nStatistics\n', 1, true)
+check(stats_at ~= nil and status_text:find('\nVersion +%S', stats_at) ~= nil and status_text:find('\nRevision ', stats_at) ~= nil,
+  ':ZigAnalyzer status ends with the statistics')
 vim.cmd.close()
+
+vim.cmd('ZigAnalyzer health')
+vim.wait(10000, function() return vim.api.nvim_buf_get_name(0):find('zig%-analyzer://health') ~= nil end, 50)
+local health_view = vim.api.nvim_buf_get_lines(0, 0, -1, false)
+local health_text = table.concat(health_view, '\n')
+check(health_view[1]:match('^ok  zig 0%.17%.%d+, 1 project loaded$') ~= nil, ':ZigAnalyzer health summary (' .. health_view[1] .. ')')
+check(health_text:find('\nZig +0%.17%.%d+') ~= nil and health_text:find('\nProjects [1]:\n  ' .. vim.fn.fnamemodify(dir, ':~:.') .. '  loaded', 1, true) ~= nil
+  and health_text:find('\nProblems [0]:\n  none', 1, true) ~= nil and health_text:find('\nRecent warnings [', 1, true) ~= nil,
+  ':ZigAnalyzer health shows zig, projects, problems, and warnings')
+check(health_text:find('Statistics', 1, true) == nil, ':ZigAnalyzer health has no statistics')
+
+-- A refresh updates a shown view in place, keeps the focus, and opens nothing
+local health_win = vim.api.nvim_get_current_win()
+vim.cmd('wincmd p')
+local other_win = vim.api.nvim_get_current_win()
+local health_buf = vim.api.nvim_win_get_buf(health_win)
+vim.bo[health_buf].modifiable = true
+vim.api.nvim_buf_set_lines(health_buf, 0, 1, false, { 'stale' })
+vim.bo[health_buf].modifiable = false
+require('zig-analyzer').health_changed(client.id)
+check(vim.wait(5000, function() return vim.api.nvim_buf_get_lines(health_buf, 0, 1, false)[1] ~= 'stale' end, 50)
+  and vim.api.nvim_get_current_win() == other_win, 'healthChanged refreshes a shown health view without moving focus')
+vim.api.nvim_win_close(health_win, true)
+local windows = #vim.api.nvim_list_wins()
+require('zig-analyzer').health_changed(client.id)
+vim.wait(500)
+check(#vim.api.nvim_list_wins() == windows, 'healthChanged opens no view')
+
+-- The server asks to be told about health changes, and the handler is the plugin's
+check(vim.tbl_get(client.config, 'capabilities', 'experimental', 'zig-analyzer/healthChanged') == true
+  and client.handlers['zig-analyzer/healthChanged'] ~= nil, 'the client opts in to healthChanged')
+
+-- Copy the report: the register that is not available falls back to the unnamed one
+local result = request('zig-analyzer/health', nil)
+vim.fn.setreg('"', '')
+vim.cmd('ZigAnalyzer report "')
+check(vim.wait(5000, function() return vim.fn.getreg('"') ~= '' end, 50) and vim.fn.getreg('"') == result.report
+  and result.report:find('Health: ok', 1, true) ~= nil and result.report:find('Projects:', 1, true) ~= nil,
+  ':ZigAnalyzer report copies the report')
 
 vim.cmd('ZigAnalyzer fileStatus')
 vim.wait(10000, function() return vim.api.nvim_buf_get_name(0):find('file%-status') ~= nil end, 50)
@@ -256,6 +299,19 @@ vim.cmd('checkhealth zig-analyzer')
 local health = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), '\n')
 check(health:find('server (`cmd`): ', 1, true) ~= nil and health:find('zig_analyzer is enabled') ~= nil,
   ':checkhealth zig-analyzer')
+-- The restarted server answers health while it loads: wait until its projects are loaded
+restarted:request_sync('zig-analyzer/waitIdle', nil, 60000, main_buf)
+vim.cmd('checkhealth zig-analyzer')
+health = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), '\n')
+check(health:find('server %d+ %(ok%): zig 0%.17') ~= nil and health:find('project ') ~= nil and health:find(':ZigAnalyzer report`', 1, true) ~= nil,
+  ':checkhealth zig-analyzer shows the running server (ok)')
+
+-- A server without zig-analyzer/health is reported, not an error
+local old_client = { id = 99, request_sync = function() return { err = { code = -32601, message = 'method not found' } } end }
+local missing, reason = require('zig-analyzer').health_sync(old_client)
+check(missing == nil and reason:find('does not support zig-analyzer/health', 1, true) ~= nil, 'a server without health is explained')
+local timed_out, timeout_reason = require('zig-analyzer').health_sync({ id = 98, request_sync = function() return nil, 'timeout' end })
+check(timed_out == nil and timeout_reason == 'timeout', 'a request that is not answered is explained')
 
 -- A manual update check uses the running server, without an installed release to fall back to
 local data_home = vim.fn.tempname()
