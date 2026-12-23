@@ -69,6 +69,16 @@ as a Lua table. Without `setup()`, `vim.lsp.enable('zig_analyzer')` uses the con
 
 See `:help zig-analyzer` for the settings and commands, and `:checkhealth zig-analyzer`.
 
+## Health
+
+`:ZigAnalyzer health` shows the zig in use, the state of each project (and why one failed), the
+problems that hold now, and the recent warnings. `:ZigAnalyzer status` starts with the same summary
+and continues with the query and memory statistics. `:checkhealth zig-analyzer` includes it for each
+running server. `:ZigAnalyzer report` copies a report for an issue to the clipboard (`+`, or the
+unnamed register without a clipboard); nothing is copied unless you run it. A shown health or status
+view updates itself when the server reports a change. These need a server that implements
+`zig-analyzer/health`.
+
 ## Test
 
 From the zig-analyzer repository: the smoke test opens a copy of `editors/test-project` and needs

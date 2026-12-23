@@ -108,7 +108,16 @@ colorscheme; a colorscheme or the user can define them instead:
 COMMANDS                                             *zig-analyzer-commands*
 
                                                             *:ZigAnalyzer*
-:ZigAnalyzer status          Show the server status (queries, memory).
+:ZigAnalyzer status          Show the server health (see below), followed by
+                             its statistics (queries, memory).
+:ZigAnalyzer health          Show the server health: the zig in use, the state
+                             of each project, the problems that hold now, and
+                             the recent warnings.
+:ZigAnalyzer report [{reg}]  Copy the health report, ready to paste into an
+                             issue, to the register {reg} (the clipboard `+`
+                             by default; the unnamed register `"` when that
+                             is not available). The home directory is written
+                             as `~`. Nothing is copied unless this is run.
 :ZigAnalyzer fileStatus      Show how the server treats the current file:
                              origin, modules, projects, last build.
 :ZigAnalyzer packages        Show the `build.zig.zon` of each workspace root:
@@ -129,6 +138,15 @@ the module an import refers to, or in the syntax tree goes to the node or
 token in the source file. Moving the cursor in the syntax tree highlights the
 range of the node in the source file. `q` closes the view.
 
-Run |:checkhealth| zig-analyzer to check the server and Zig executables.
+The health views need a server that implements `zig-analyzer/health`; with an
+older server, `:ZigAnalyzer status` shows the statistics only. The client asks
+the server to send `zig-analyzer/healthChanged` (through `capabilities` in
+`lsp/zig_analyzer.lua`), and a health or status view that is shown updates
+itself, keeping the focus and the cursor.
+
+Run |:checkhealth| zig-analyzer to check the server and Zig executables. When a
+server is running, it also shows what the server reports: the zig in use, the
+state of each project, the problems, and the recent warnings. Without a
+running server, it says so.
 
  vim:tw=78:ts=8:ft=help:norl:
