@@ -249,6 +249,13 @@ vim.bo[health_buf].modifiable = false
 require('zig-analyzer').health_changed(client.id)
 check(vim.wait(5000, function() return vim.api.nvim_buf_get_lines(health_buf, 0, 1, false)[1] ~= 'stale' end, 50)
   and vim.api.nvim_get_current_win() == other_win, 'healthChanged refreshes a shown health view without moving focus')
+-- A refresh from another server never replaces this server's view
+vim.bo[health_buf].modifiable = true
+vim.api.nvim_buf_set_lines(health_buf, 0, 1, false, { 'mine' })
+vim.bo[health_buf].modifiable = false
+require('zig-analyzer.view').show('health', 'health', { report = 'x', summary = 'other', projects = {}, problems = {}, warnings = {} }, nil,
+  { refresh = true, client_id = client.id + 1000 })
+check(vim.api.nvim_buf_get_lines(health_buf, 0, 1, false)[1] == 'mine', 'a refresh from another server leaves the view alone')
 vim.api.nvim_win_close(health_win, true)
 local windows = #vim.api.nvim_list_wins()
 require('zig-analyzer').health_changed(client.id)

@@ -158,16 +158,16 @@ local function show_health(client, kind, refresh)
         if not refresh then vim.notify('zig-analyzer: ' .. reason, vim.log.levels.WARN) end
         return
       end
-      return view.show('health', 'health', health, nil, { refresh = refresh })
+      return view.show('health', 'health', health, nil, { refresh = refresh, client_id = client.id })
     end
-    if refresh and not view.is_visible('status') then return end
+    if refresh and not view.is_visible_for('status', client.id) then return end
     client:request('zig-analyzer/status', nil, function(err, result)
       if err or type(result) ~= 'table' then
         if not refresh then vim.notify(('zig-analyzer: status failed: %s'):format(err and err.message or 'no answer'), vim.log.levels.ERROR) end
         return
       end
       -- A server without health still has its statistics
-      view.show('status', 'status', result, nil, { health = health, refresh = refresh })
+      view.show('status', 'status', result, nil, { health = health, refresh = refresh, client_id = client.id })
     end, 0)
   end)
 end
@@ -182,7 +182,7 @@ function M.health_changed(client_id)
   local client = vim.lsp.get_client_by_id(client_id)
   if not client or refresh_pending[client_id] then return end
   local view = require('zig-analyzer.view')
-  if not (view.is_visible('health') or view.is_visible('status')) then return end
+  if not (view.is_visible_for('health', client_id) or view.is_visible_for('status', client_id)) then return end
   refresh_pending[client_id] = true
   vim.defer_fn(function()
     refresh_pending[client_id] = nil

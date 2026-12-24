@@ -411,15 +411,27 @@ function M.is_visible(title)
   return buf ~= -1 and #vim.fn.win_findbuf(buf) > 0
 end
 
+--- Whether the view `title` is shown and belongs to the server `client_id`
+function M.is_visible_for(title, client_id)
+  local buf = find(title)
+  return buf ~= -1 and #vim.fn.win_findbuf(buf) > 0 and state[buf].client_id == client_id
+end
+
 --- Shows the result of `kind` (`status`, `health`, `fileStatus`, `syntaxTree`, `moduleGraph`) in
 --- the view named `title`, reusing its window. `source` is the buffer the result describes. For
 --- `status`, `opts.health` is the `zig-analyzer/health` result shown above the statistics. With
 --- `opts.refresh`, a view that is shown is updated in place: the focus and the cursor stay, and
 --- nothing opens when it is not shown.
----@param opts? { health?: table, refresh?: boolean }
+--- `opts.client_id` is the server the result comes from; a refresh only updates a view that shows
+--- the same server's result, so another server's view is never replaced.
+---@param opts? { health?: table, refresh?: boolean, client_id?: integer }
 function M.show(kind, title, result, source, opts)
   opts = opts or {}
-  if opts.refresh and not M.is_visible(title) then return end
+  if opts.refresh then
+    if not M.is_visible(title) then return end
+    local shown = state[find(title)]
+    if shown and shown.client_id ~= opts.client_id then return end
+  end
   local v = renderers[kind](result, opts.health)
   local buf = find(title)
   local name = 'zig-analyzer://' .. title
@@ -451,7 +463,7 @@ function M.show(kind, title, result, source, opts)
   for _, h in ipairs(v.hls) do
     vim.api.nvim_buf_set_extmark(buf, ns, h[1], h[2], { end_col = h[3], hl_group = h[4] })
   end
-  state[buf] = { targets = v.targets, source = source }
+  state[buf] = { targets = v.targets, source = source, client_id = opts.client_id }
 
   vim.wo[win].wrap = false
   vim.wo[win].number = false
