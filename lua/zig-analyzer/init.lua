@@ -158,7 +158,7 @@ local function show_health(client, kind, refresh)
         if not refresh then vim.notify('zig-analyzer: ' .. reason, vim.log.levels.WARN) end
         return
       end
-      return view.show('health', 'health', health, nil, { refresh = refresh, client_id = client.id })
+      return view.show('health', 'health', health, nil, { refresh = refresh, client_id = client.id, root_dir = client.config.root_dir })
     end
     if refresh and not view.is_visible_for('status', client.id) then return end
     client:request('zig-analyzer/status', nil, function(err, result)
@@ -167,7 +167,7 @@ local function show_health(client, kind, refresh)
         return
       end
       -- A server without health still has its statistics
-      view.show('status', 'status', result, nil, { health = health, refresh = refresh, client_id = client.id })
+      view.show('status', 'status', result, nil, { health = health, refresh = refresh, client_id = client.id, root_dir = client.config.root_dir })
     end, 0)
   end)
 end
@@ -200,7 +200,9 @@ local function copy_report(client, register)
     -- Only the requested register is written; the unnamed register is left alone unless asked for
     -- or the requested register cannot be set (a clipboard may be missing)
     local target = register or '+'
-    local ok = pcall(vim.fn.setreg, target, health.report) and vim.fn.getreg(target) == health.report
+    -- Only the clipboard registers are read back: an uppercase register appends, so it differs
+    local set, rc = pcall(vim.fn.setreg, target, health.report)
+    local ok = set and rc == 0 and (not target:match('^[+*]$') or vim.fn.getreg(target) == health.report)
     if not ok then vim.fn.setreg('"', health.report) end
     vim.notify(ok and ('zig-analyzer: copied the health report to register %s'):format(target)
       or ('zig-analyzer: register %s is not available; copied the health report to register "'):format(target), vim.log.levels.INFO)

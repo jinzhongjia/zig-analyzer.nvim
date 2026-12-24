@@ -261,16 +261,32 @@ local real
 require('zig-analyzer').health(client, function(h) real = h end)
 vim.wait(5000, function() return real ~= nil end, 50)
 local V = require('zig-analyzer.view')
-V.show('health', 'health', real, nil, { refresh = true, client_id = client.id + 5000 })
+V.show('health', 'health', real, nil, { refresh = true, client_id = client.id + 5000, root_dir = client.config.root_dir })
 vim.bo[health_buf].modifiable = true
 vim.api.nvim_buf_set_lines(health_buf, 0, 1, false, { 'old owner' })
 vim.bo[health_buf].modifiable = false
-V.show('health', 'health', real, nil, { client_id = client.id + 5000 })
+V.show('health', 'health', real, nil, { client_id = client.id + 5000, root_dir = client.config.root_dir })
 vim.bo[health_buf].modifiable = true
 vim.api.nvim_buf_set_lines(health_buf, 0, 1, false, { 'old owner' })
 vim.bo[health_buf].modifiable = false
-V.show('health', 'health', real, nil, { refresh = true, client_id = client.id })
+V.show('health', 'health', real, nil, { refresh = true, client_id = client.id, root_dir = client.config.root_dir })
 check(vim.api.nvim_buf_get_lines(health_buf, 0, 1, false)[1] ~= 'old owner', 'a view of a stopped server is taken over by the new server')
+-- ... but not by a server with another root
+V.show('health', 'health', real, nil, { client_id = client.id + 5000, root_dir = '/elsewhere' })
+vim.bo[health_buf].modifiable = true
+vim.api.nvim_buf_set_lines(health_buf, 0, 1, false, { 'old owner' })
+vim.bo[health_buf].modifiable = false
+V.show('health', 'health', real, nil, { refresh = true, client_id = client.id, root_dir = client.config.root_dir })
+check(vim.api.nvim_buf_get_lines(health_buf, 0, 1, false)[1] == 'old owner', 'a view of a stopped server is not taken over by a server with another root')
+-- Multiline server text is flattened to one line
+local multi = vim.deepcopy(real)
+multi.summary = 'first\nsecond'
+V.show('health', 'health', multi, nil, { client_id = client.id, root_dir = client.config.root_dir })
+check(vim.api.nvim_buf_get_lines(health_buf, 0, 1, false)[1]:find('first second', 1, true) ~= nil, 'multiline health text stays on one line')
+-- Uppercase registers append, and the report is still reported as copied
+vim.fn.setreg('a', '')
+vim.cmd('ZigAnalyzer report A')
+check(vim.wait(5000, function() return vim.fn.getreg('a') ~= '' end, 50), ':ZigAnalyzer report into an uppercase register')
 vim.api.nvim_win_close(health_win, true)
 local windows = #vim.api.nvim_list_wins()
 require('zig-analyzer').health_changed(client.id)

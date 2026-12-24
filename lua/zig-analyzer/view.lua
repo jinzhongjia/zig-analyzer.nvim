@@ -22,13 +22,16 @@ local function new() return setmetatable({ lines = {}, hls = {}, targets = {} },
 
 --- Appends a line made of `chunks` (strings, or `{ text, group }`)
 function View:add(chunks, target)
+  -- A buffer line cannot hold a newline: server text (messages, reasons) is flattened
+  local function flat(t) return (t:gsub('\r?\n', ' ')) end
   local text = ''
   for _, c in ipairs(chunks) do
     if type(c) == 'string' then
-      text = text .. c
+      text = text .. flat(c)
     else
-      if c[2] then table.insert(self.hls, { #self.lines, #text, #text + #c[1], c[2] }) end
-      text = text .. c[1]
+      local t = flat(c[1])
+      if c[2] then table.insert(self.hls, { #self.lines, #text, #text + #t, c[2] }) end
+      text = text .. t
     end
   end
   table.insert(self.lines, text)
@@ -412,12 +415,15 @@ function M.is_visible(title)
 end
 
 --- Whether the view's owner may be replaced by `client_id`: it is the same server, or the
---- owner is gone (stopped or restarted), so the new server takes the view over
+--- owner is gone (stopped or restarted) and the new server has the same root, so a restart takes
+--- the view over but an unrelated server does not
 local function owned_by(buf, client_id)
   local owner = state[buf].client_id
   if owner == client_id then return true end
   local c = owner and vim.lsp.get_client_by_id(owner)
-  return c == nil or c:is_stopped()
+  if c ~= nil and not c:is_stopped() then return false end
+  local new = vim.lsp.get_client_by_id(client_id)
+  return new ~= nil and state[buf].root_dir == new.config.root_dir
 end
 
 --- Whether the view `title` is shown and belongs to the server `client_id` (or to a server that
@@ -432,9 +438,9 @@ end
 --- `status`, `opts.health` is the `zig-analyzer/health` result shown above the statistics. With
 --- `opts.refresh`, a view that is shown is updated in place: the focus and the cursor stay, and
 --- nothing opens when it is not shown.
---- `opts.client_id` is the server the result comes from; a refresh only updates a view that shows
+--- `opts.client_id` and `opts.root_dir` are the server the result comes from and its root; a refresh only updates a view that shows
 --- the same server's result, so another server's view is never replaced.
----@param opts? { health?: table, refresh?: boolean, client_id?: integer }
+---@param opts? { health?: table, refresh?: boolean, client_id?: integer, root_dir?: string }
 function M.show(kind, title, result, source, opts)
   opts = opts or {}
   if opts.refresh then
@@ -471,7 +477,7 @@ function M.show(kind, title, result, source, opts)
   for _, h in ipairs(v.hls) do
     vim.api.nvim_buf_set_extmark(buf, ns, h[1], h[2], { end_col = h[3], hl_group = h[4] })
   end
-  state[buf] = { targets = v.targets, source = source, client_id = opts.client_id }
+  state[buf] = { targets = v.targets, source = source, client_id = opts.client_id, root_dir = opts.root_dir }
 
   vim.wo[win].wrap = false
   vim.wo[win].number = false
