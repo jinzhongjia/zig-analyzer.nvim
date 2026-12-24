@@ -256,6 +256,21 @@ vim.bo[health_buf].modifiable = false
 require('zig-analyzer.view').show('health', 'health', { report = 'x', summary = 'other', projects = {}, problems = {}, warnings = {} }, nil,
   { refresh = true, client_id = client.id + 1000 })
 check(vim.api.nvim_buf_get_lines(health_buf, 0, 1, false)[1] == 'mine', 'a refresh from another server leaves the view alone')
+-- A view owned by a server that is gone (restart) is taken over by the new server
+local real
+require('zig-analyzer').health(client, function(h) real = h end)
+vim.wait(5000, function() return real ~= nil end, 50)
+local V = require('zig-analyzer.view')
+V.show('health', 'health', real, nil, { refresh = true, client_id = client.id + 5000 })
+vim.bo[health_buf].modifiable = true
+vim.api.nvim_buf_set_lines(health_buf, 0, 1, false, { 'old owner' })
+vim.bo[health_buf].modifiable = false
+V.show('health', 'health', real, nil, { client_id = client.id + 5000 })
+vim.bo[health_buf].modifiable = true
+vim.api.nvim_buf_set_lines(health_buf, 0, 1, false, { 'old owner' })
+vim.bo[health_buf].modifiable = false
+V.show('health', 'health', real, nil, { refresh = true, client_id = client.id })
+check(vim.api.nvim_buf_get_lines(health_buf, 0, 1, false)[1] ~= 'old owner', 'a view of a stopped server is taken over by the new server')
 vim.api.nvim_win_close(health_win, true)
 local windows = #vim.api.nvim_list_wins()
 require('zig-analyzer').health_changed(client.id)

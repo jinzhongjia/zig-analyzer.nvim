@@ -411,10 +411,20 @@ function M.is_visible(title)
   return buf ~= -1 and #vim.fn.win_findbuf(buf) > 0
 end
 
---- Whether the view `title` is shown and belongs to the server `client_id`
+--- Whether the view's owner may be replaced by `client_id`: it is the same server, or the
+--- owner is gone (stopped or restarted), so the new server takes the view over
+local function owned_by(buf, client_id)
+  local owner = state[buf].client_id
+  if owner == client_id then return true end
+  local c = owner and vim.lsp.get_client_by_id(owner)
+  return c == nil or c:is_stopped()
+end
+
+--- Whether the view `title` is shown and belongs to the server `client_id` (or to a server that
+--- has stopped, e.g. before a restart)
 function M.is_visible_for(title, client_id)
   local buf = find(title)
-  return buf ~= -1 and #vim.fn.win_findbuf(buf) > 0 and state[buf].client_id == client_id
+  return buf ~= -1 and #vim.fn.win_findbuf(buf) > 0 and owned_by(buf, client_id)
 end
 
 --- Shows the result of `kind` (`status`, `health`, `fileStatus`, `syntaxTree`, `moduleGraph`) in
@@ -428,9 +438,7 @@ end
 function M.show(kind, title, result, source, opts)
   opts = opts or {}
   if opts.refresh then
-    if not M.is_visible(title) then return end
-    local shown = state[find(title)]
-    if shown and shown.client_id ~= opts.client_id then return end
+    if not M.is_visible_for(title, opts.client_id) then return end
   end
   local v = renderers[kind](result, opts.health)
   local buf = find(title)
