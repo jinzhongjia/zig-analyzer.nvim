@@ -33,6 +33,8 @@ end
 function M.run(command)
   local runnable = runnable_of(command)
   if not runnable then return end
+  vim.cmd('botright new')
+  local terminal_buf = vim.api.nvim_get_current_buf()
   -- `jobstart` with `term` does not accept `env`; set the variables while the child starts instead
   local saved = {}
   local unset = {}
@@ -44,8 +46,6 @@ function M.run(command)
     end
     vim.env[name] = value
   end
-  vim.cmd('botright new')
-  local terminal_buf = vim.api.nvim_get_current_buf()
   local ok, job = pcall(vim.fn.jobstart, argv(runnable.command), {
     term = true,
     cwd = runnable.command.cwd,
