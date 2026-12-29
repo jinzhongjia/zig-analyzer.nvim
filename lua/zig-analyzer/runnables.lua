@@ -35,8 +35,13 @@ function M.run(command)
   if not runnable then return end
   -- `jobstart` with `term` does not accept `env`; set the variables while the child starts instead
   local saved = {}
+  local unset = {}
   for name, value in pairs(env(runnable.command)) do
-    saved[name] = vim.env[name]
+    if vim.env[name] == nil then
+      table.insert(unset, name)
+    else
+      saved[name] = vim.env[name]
+    end
     vim.env[name] = value
   end
   vim.cmd('botright new')
@@ -45,8 +50,8 @@ function M.run(command)
     term = true,
     cwd = runnable.command.cwd,
   })
-  -- Restoring nil unsets a variable that was not set before.
   for name, value in pairs(saved) do vim.env[name] = value end
+  for _, name in ipairs(unset) do vim.env[name] = nil end
   if not ok or job <= 0 then
     if vim.api.nvim_get_current_buf() == terminal_buf then pcall(vim.cmd.close) end
     local reason = ''

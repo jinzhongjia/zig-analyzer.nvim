@@ -382,6 +382,20 @@ if run_lens then
     and vim.deep_equal(vim.api.nvim_buf_get_lines(runnable_buf, 0, -1, false), source_lines),
     'the source buffer is unchanged by run')
 end
+local old_unset, old_set = vim.env.ZA_TEST_UNSET, vim.env.ZA_TEST_SET
+vim.env.ZA_TEST_UNSET = nil
+vim.env.ZA_TEST_SET = 'before'
+require('zig-analyzer.runnables').run({ arguments = { { label = 'env', command = {
+  program = 'zig',
+  args = { 'version' },
+  cwd = dir,
+  env = {
+    { name = 'ZA_TEST_UNSET', value = 'during' },
+    { name = 'ZA_TEST_SET', value = 'during' },
+  },
+} } } })
+check(vim.env.ZA_TEST_UNSET == nil and vim.env.ZA_TEST_SET == 'before', 'run restores environment variables')
+vim.env.ZA_TEST_UNSET, vim.env.ZA_TEST_SET = old_unset, old_set
 if debug_lens then
   local notices = {}
   local old_notify = vim.notify
