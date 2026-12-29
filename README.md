@@ -81,8 +81,9 @@ view updates itself when the server reports a change. These need a server that i
 
 ## Runnables
 
-The plugin enables the server's run, debug, and test code lenses. Put the cursor on a lens and
-run `:lua vim.lsp.codelens.run()`; map it if you like:
+The plugin enables the server's run, debug, and test code lenses. The lenses appear above their
+declarations; put the cursor on the declaration line and run `:lua vim.lsp.codelens.run()`; map it
+if you like:
 
 ```lua
 vim.keymap.set('n', '<leader>cl', vim.lsp.codelens.run)

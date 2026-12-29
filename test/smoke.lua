@@ -373,10 +373,14 @@ check(run_lens ~= nil and debug_lens ~= nil, 'code lenses for run and debug')
 check(vim.wait(10000, function() return #vim.lsp.codelens.get({ bufnr = runnable_buf }) > 0 end, 50),
   'code lenses are enabled')
 
+local source_lines = vim.api.nvim_buf_get_lines(runnable_buf, 0, -1, false)
 if run_lens then
   vim.lsp.commands['zig-analyzer.run'](run_lens.command, { bufnr = runnable_buf, client_id = restarted.id })
   local terminal = vim.wait(10000, function() return vim.bo.buftype == 'terminal' end, 50)
-  check(terminal, 'the run command starts a terminal buffer')
+  check(terminal and vim.api.nvim_get_current_buf() ~= runnable_buf, 'the run command starts a separate terminal buffer')
+  check(vim.api.nvim_buf_is_valid(runnable_buf) and vim.bo[runnable_buf].buftype == ''
+    and vim.deep_equal(vim.api.nvim_buf_get_lines(runnable_buf, 0, -1, false), source_lines),
+    'the source buffer is unchanged by run')
 end
 if debug_lens then
   local notices = {}

@@ -145,8 +145,9 @@ the server to send `zig-analyzer/healthChanged` (through `capabilities` in
 itself, keeping the focus and the cursor.
 
                                                      *zig-analyzer-runnables*
-The plugin enables the server's run, debug, and test code lenses. Put the
-cursor on a lens and run `:lua vim.lsp.codelens.run()`; map it as you like.
+The plugin enables the server's run, debug, and test code lenses. They appear
+above their declarations; put the cursor on the declaration line and run
+`:lua vim.lsp.codelens.run()`; map it as you like.
 Run and test commands start in a terminal buffer. Debug builds the runnable
 and starts nvim-dap; it needs nvim-dap and an adapter of `debug_adapter`
 (default `lldb`). Set it in setup():

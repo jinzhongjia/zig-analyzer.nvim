@@ -39,17 +39,19 @@ function M.run(command)
     saved[name] = vim.env[name]
     vim.env[name] = value
   end
+  vim.cmd('botright new')
+  local terminal_buf = vim.api.nvim_get_current_buf()
   local ok, job = pcall(vim.fn.jobstart, argv(runnable.command), {
     term = true,
     cwd = runnable.command.cwd,
   })
+  -- Restoring nil unsets a variable that was not set before.
   for name, value in pairs(saved) do vim.env[name] = value end
-  if not ok then
-    vim.notify(('zig-analyzer: failed to run %s: %s'):format(runnable.label, tostring(job)), vim.log.levels.ERROR)
-    return
-  end
-  if job <= 0 then
-    vim.notify(('zig-analyzer: failed to run %s'):format(runnable.label), vim.log.levels.ERROR)
+  if not ok or job <= 0 then
+    if vim.api.nvim_get_current_buf() == terminal_buf then pcall(vim.cmd.close) end
+    local reason = ''
+    if not ok then reason = ': ' .. tostring(job) end
+    vim.notify(('zig-analyzer: failed to run %s%s'):format(runnable.label, reason), vim.log.levels.ERROR)
   end
 end
 
